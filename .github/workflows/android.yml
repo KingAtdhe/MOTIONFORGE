@@ -142,3 +142,26 @@ jobs:
             sleep $((i * 10))
           done
           [ "$ok" = 1 ]
+
+      - name: Publish preview pre-release (pull requests from this repo, before merging)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk corza-preview.apk
+          TITLE="CORZA preview build (${HEAD_REF}, ${HEAD_SHA::7})"
+          NOTES="Debug build of the pull request branch ${HEAD_REF} (${HEAD_SHA}), before it is merged. For testing on your own device only — not for distribution."
+          ok=0
+          for i in 1 2 3 4 5; do
+            if gh release view debug-preview >/dev/null 2>&1; then
+              gh release upload debug-preview corza-preview.apk --clobber && \
+                gh release edit debug-preview --title "$TITLE" --notes "$NOTES" --prerelease --target "$HEAD_SHA" && { ok=1; break; }
+            else
+              gh release create debug-preview corza-preview.apk --prerelease --target "$HEAD_SHA" \
+                --title "$TITLE" --notes "$NOTES" && { ok=1; break; }
+            fi
+            sleep $((i * 10))
+          done
+          [ "$ok" = 1 ]
