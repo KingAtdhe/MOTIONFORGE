@@ -30,7 +30,7 @@ jobs:
       # Robolectric downloads its Android jar from Maven Central at test time; that download has failed now and then
       # and taken whole test classes down. Cache it and fetch it up front with retries.
       - name: Cache Robolectric Android jar
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
           key: robolectric-android-all-15-robolectric-13954326-i7
