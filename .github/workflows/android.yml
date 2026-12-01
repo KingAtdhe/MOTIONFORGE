@@ -57,17 +57,19 @@ jobs:
           MF_SCREENSHOTS: "1"
         run: ./gradlew --no-daemon -Pmotionforge.requirePoseModel=true testDebugUnitTest --tests "eu.motionforge.app.screenshots.*"
 
-      - name: Publish screenshots to the ci-screenshots branch (main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Publish screenshots (main -> ci-screenshots; pull requests -> ci-screenshots-pr, for design review)
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
         run: |
           [ -d app/build/reports/screenshots ] || exit 0
+          BRANCH=ci-screenshots
+          [ "${{ github.event_name }}" = "pull_request" ] && BRANCH=ci-screenshots-pr
           mkdir -p /tmp/shots && cp app/build/reports/screenshots/*.png /tmp/shots/
           cd /tmp/shots
-          git init -q && git checkout -q -b ci-screenshots
+          git init -q && git checkout -q -b "$BRANCH"
           git config user.name "github-actions" && git config user.email "github-actions@users.noreply.github.com"
           git add -A && git commit -q -m "Screenshots of ${GITHUB_SHA::7}"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
 
       - name: Every lesson opens and runs, both coaches (end-to-end)
         env:
@@ -135,6 +137,29 @@ jobs:
                 gh release edit debug-latest --title "$TITLE" --notes "$NOTES" --prerelease && { ok=1; break; }
             else
               gh release create debug-latest motionforge-debug.apk --prerelease --target "$GITHUB_SHA" \
+                --title "$TITLE" --notes "$NOTES" && { ok=1; break; }
+            fi
+            sleep $((i * 10))
+          done
+          [ "$ok" = 1 ]
+
+      - name: Publish preview pre-release (pull requests from this repo, before merging)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk corza-preview.apk
+          TITLE="CORZA preview build (${HEAD_REF}, ${HEAD_SHA::7})"
+          NOTES="Debug build of the pull request branch ${HEAD_REF} (${HEAD_SHA}), before it is merged. For testing on your own device only — not for distribution."
+          ok=0
+          for i in 1 2 3 4 5; do
+            if gh release view debug-preview >/dev/null 2>&1; then
+              gh release upload debug-preview corza-preview.apk --clobber && \
+                gh release edit debug-preview --title "$TITLE" --notes "$NOTES" --prerelease --target "$HEAD_SHA" && { ok=1; break; }
+            else
+              gh release create debug-preview corza-preview.apk --prerelease --target "$HEAD_SHA" \
                 --title "$TITLE" --notes "$NOTES" && { ok=1; break; }
             fi
             sleep $((i * 10))
